@@ -255,23 +255,21 @@ describe('SessionClient', () => {
 
   it('announces an aged-out Relaycast boundary instead of returning a confident partial replay', async () => {
     const backend = relayhistoryBackend();
-    const bySessionRef = vi.fn(
-      async (sessionRef: string): Promise<SessionMessagesResult> => ({
-        sessionRef,
-        availability: 'aged_out',
-        reason: 'outside_retention_window',
-        retention: {
-          policy: 'window',
-          messageTtlDays: 30,
-          retainedSince: '2026-07-14T08:00:00.000Z',
-          source: 'deployment_default',
-        },
-        sessionStartedAt: '2026-06-01T08:00:00.000Z',
-        sessionLastMessageAt: '2026-06-01T09:00:00.000Z',
-        messages: [],
-        page: { nextCursor: null, hasMore: false },
-      })
-    );
+    const bySessionRef = vi.fn(async (sessionRef: string): Promise<SessionMessagesResult> => ({
+      sessionRef,
+      availability: 'aged_out',
+      reason: 'outside_retention_window',
+      retention: {
+        policy: 'window',
+        messageTtlDays: 30,
+        retainedSince: '2026-07-14T08:00:00.000Z',
+        source: 'deployment_default',
+      },
+      sessionStartedAt: '2026-06-01T08:00:00.000Z',
+      sessionLastMessageAt: '2026-06-01T09:00:00.000Z',
+      messages: [],
+      page: { nextCursor: null, hasMore: false },
+    }));
     const client = testClient(backend.fetch, { relaycast: { bySessionRef } });
     const session = await client.createSession({ cli: 'codex', node: 'origin-node', owner: OWNER });
 
@@ -807,6 +805,42 @@ describe('SessionClient', () => {
       else process.env.RELAYHISTORY_URL = prevUrl;
       if (prevToken === undefined) delete process.env.RELAYHISTORY_TOKEN;
       else process.env.RELAYHISTORY_TOKEN = prevToken;
+    }
+  });
+
+  it('ignores unresolved launch URLs and tokens', async () => {
+    const fetch = vi.fn(async () => json({ sessionId: 'x', turns: [] }));
+    const previousUrl = process.env.RELAYHISTORY_URL;
+    const previousToken = process.env.RELAYHISTORY_TOKEN;
+    const previousAccessToken = process.env.RELAYHISTORY_ACCESS_TOKEN;
+    const previousAgentToken = process.env.RELAY_AGENT_TOKEN;
+    process.env.RELAYHISTORY_URL = '${RELAYHISTORY_URL}';
+    process.env.RELAYHISTORY_TOKEN = '${RELAYHISTORY_TOKEN}';
+    delete process.env.RELAYHISTORY_ACCESS_TOKEN;
+    delete process.env.RELAY_AGENT_TOKEN;
+    try {
+      const client = new SessionClient({
+        fetch: fetch as unknown as typeof globalThis.fetch,
+        randomUUID: () => '11111111-1111-4111-8111-111111111111',
+      });
+      await expect(client.createSession({ cli: 'claude', node: 'node-a', owner: OWNER })).rejects.toThrow();
+      expect(fetch).not.toHaveBeenCalled();
+      const explicit = new SessionClient({
+        token: 'rth_explicit',
+        fetch: fetch as unknown as typeof globalThis.fetch,
+        randomUUID: () => '11111111-1111-4111-8111-111111111111',
+      });
+      await explicit.createSession({ cli: 'claude', node: 'node-a', owner: OWNER }).catch(() => undefined);
+      expect(String((fetch.mock.calls as unknown[][])[0]?.[0])).not.toContain('${');
+    } finally {
+      if (previousUrl === undefined) delete process.env.RELAYHISTORY_URL;
+      else process.env.RELAYHISTORY_URL = previousUrl;
+      if (previousToken === undefined) delete process.env.RELAYHISTORY_TOKEN;
+      else process.env.RELAYHISTORY_TOKEN = previousToken;
+      if (previousAccessToken === undefined) delete process.env.RELAYHISTORY_ACCESS_TOKEN;
+      else process.env.RELAYHISTORY_ACCESS_TOKEN = previousAccessToken;
+      if (previousAgentToken === undefined) delete process.env.RELAY_AGENT_TOKEN;
+      else process.env.RELAY_AGENT_TOKEN = previousAgentToken;
     }
   });
 
